@@ -35,8 +35,31 @@ func scanSavedCard(s interface{ Scan(...any) error }) (*domain.SavedCard, error)
 // Add stores a card idempotently on (user_id, card_token). On a repeat save the
 // existing row's id/created_at are returned unchanged.
 func (r *PaymentMethodRepository) Add(ctx context.Context, c *domain.SavedCard) error {
-	err := r.db.QueryRowContext(ctx, `
-		INSERT INTO payment_methods
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin save card: %w", err)
+	}
+	defer tx.Rollback()
+
+	// Serialize with account anonymization. A late gateway callback must
+	// queue removal of its card instead of recreating the wallet.
+	var anonymized bool
+	if err := tx.QueryRowContext(ctx, `
+        SELECT NOT is_active AND password_hash = '' FROM users WHERE id = $1 FOR UPDATE`, c.UserID).
+		Scan(&anonymized); err != nil {
+		return fmt.Errorf("lock saved-card account: %w", err)
+	}
+	if anonymized {
+		if _, err := tx.ExecContext(ctx, `
+            INSERT INTO saved_card_removals (card_user_key, card_token) VALUES ($1, $2)
+            ON CONFLICT DO NOTHING`, c.CardUserKey, c.CardToken); err != nil {
+			return fmt.Errorf("queue late saved-card removal: %w", err)
+		}
+		return tx.Commit()
+	}
+
+	err = tx.QueryRowContext(ctx, `
+        INSERT INTO payment_methods
 			(user_id, card_user_key, card_token, masked_number, association, family, bank_name)
 		VALUES ($1, $2, $3, $4, NULLIF($5,''), NULLIF($6,''), NULLIF($7,''))
 		ON CONFLICT (user_id, card_token)
@@ -47,7 +70,7 @@ func (r *PaymentMethodRepository) Add(ctx context.Context, c *domain.SavedCard) 
 	if err != nil {
 		return fmt.Errorf("add payment method: %w", err)
 	}
-	return nil
+	return tx.Commit()
 }
 
 // ListByUser returns a user's saved cards, newest first.
@@ -113,4 +136,25 @@ func (r *PaymentMethodRepository) Delete(ctx context.Context, userID int, cardTo
 		return domain.ErrCardNotFound
 	}
 	return nil
+}
+
+// Claim leases a removal across API instances. A worker failure leaves it
+// available for retry after the lease expires.
+func (r *PaymentMethodRepository) Claim(ctx context.Context) (id int64, card domain.StoredCard, err error) {
+	err = r.db.QueryRowContext(ctx, `
+		UPDATE saved_card_removals SET retry_at = now() + interval '5 minutes'
+		WHERE id = (
+			SELECT id FROM saved_card_removals WHERE retry_at <= now()
+			ORDER BY retry_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+		)
+		RETURNING id, card_user_key, card_token`).Scan(&id, &card.CardUserKey, &card.CardToken)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, domain.StoredCard{}, nil
+	}
+	return id, card, err
+}
+
+func (r *PaymentMethodRepository) Done(ctx context.Context, id int64) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM saved_card_removals WHERE id = $1`, id)
+	return err
 }

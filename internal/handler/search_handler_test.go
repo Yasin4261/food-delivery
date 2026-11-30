@@ -4,12 +4,8 @@ import (
 	"context"
 	"net/http"
 	"testing"
-	"time"
-
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/Yasin4261/food-delivery/internal/domain"
-	"github.com/Yasin4261/food-delivery/internal/service"
 )
 
 // fakeSearchRepo returns one canned result per type (real ILIKE matching is
@@ -28,22 +24,8 @@ func (fakeSearchRepo) SearchUsers(_ context.Context, q string, limit, offset int
 	return []*domain.User{{ID: 1, Username: "Match " + q, PasswordHash: "secret"}}, 1, nil
 }
 
-// adminToken mints a valid admin JWT signed with the test secret.
-func adminToken(t *testing.T) string {
-	t.Helper()
-	claims := service.Claims{
-		UserID: 1, Email: "admin@example.com", Role: domain.RoleAdmin,
-		RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))},
-	}
-	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("test-secret"))
-	if err != nil {
-		t.Fatalf("sign admin token: %v", err)
-	}
-	return signed
-}
-
 func TestSearch_TypesAndGuards(t *testing.T) {
-	srv := newTestServer()
+	srv, _, users := newTestServerWithRepos()
 	token := registerCustomerToken(t, srv, "cust", "cust@example.com")
 
 	// Auth required.
@@ -72,7 +54,10 @@ func TestSearch_TypesAndGuards(t *testing.T) {
 	if rec := do(t, srv, http.MethodGet, "/api/v2/search?q=x&type=user", token, ""); rec.Code != http.StatusForbidden {
 		t.Errorf("customer user-search = %d, want 403", rec.Code)
 	}
-	if rec := do(t, srv, http.MethodGet, "/api/v2/search?q=x&type=user", adminToken(t), ""); rec.Code != http.StatusOK {
+	registerCustomerToken(t, srv, "boss", "boss@example.com")
+	promoteAdmin(t, users, "boss@example.com")
+	admin := loginToken(t, srv, "boss@example.com")
+	if rec := do(t, srv, http.MethodGet, "/api/v2/search?q=x&type=user", admin, ""); rec.Code != http.StatusOK {
 		t.Errorf("admin user-search = %d, want 200 (%s)", rec.Code, rec.Body)
 	}
 }

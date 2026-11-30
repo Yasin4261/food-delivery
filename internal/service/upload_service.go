@@ -17,6 +17,11 @@ import (
 // http.MaxBytesReader; the service re-checks when decoding).
 const MaxImageBytes = 5 << 20 // 5 MiB
 
+const (
+	maxImageDimension = 8192
+	maxImagePixels    = 24_000_000
+)
+
 // MaxGalleryImages caps how many photos a dish gallery holds (#93).
 const MaxGalleryImages = 5
 
@@ -166,7 +171,17 @@ func encodeImages(urls []string) *string {
 // re-encodes it (dropping EXIF and any trailing payload), and stores the
 // result.
 func (s *UploadService) process(ctx context.Context, content io.Reader) (string, error) {
-	img, format, err := image.Decode(io.LimitReader(content, MaxImageBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(content, MaxImageBytes+1))
+	if err != nil || len(raw) > MaxImageBytes {
+		return "", domain.ErrUnsupportedImage
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
+		cfg.Width > maxImageDimension || cfg.Height > maxImageDimension ||
+		cfg.Width*cfg.Height > maxImagePixels {
+		return "", domain.ErrUnsupportedImage
+	}
+	img, format, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return "", domain.ErrUnsupportedImage
 	}

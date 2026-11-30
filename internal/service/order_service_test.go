@@ -12,6 +12,8 @@ import (
 
 // fakeOrderRepo is an in-memory domain.OrderRepository for service tests.
 type fakeOrderRepo struct {
+	items  *fakeMenuItemRepo
+	promos domain.PromoRepository
 	orders map[int]*domain.Order
 	nextID int
 	audits []*domain.AuditEntry
@@ -39,6 +41,28 @@ func (f *fakeOrderRepo) Create(_ context.Context, o *domain.Order) error {
 	f.orders[o.ID] = copyOrder(o)
 	return nil
 }
+func (f *fakeOrderRepo) CreateCheckout(ctx context.Context, o *domain.Order, promoID int) error {
+	if f.promos != nil && promoID != 0 {
+		if err := f.promos.Redeem(ctx, promoID); err != nil {
+			return err
+		}
+	}
+	if f.items != nil {
+		for _, line := range o.Items {
+			item, err := f.items.FindByID(ctx, line.MenuItemID)
+			if err != nil {
+				return err
+			}
+			if !item.IsUnlimited {
+				if err := f.items.DecrementStock(ctx, line.MenuItemID, line.Quantity); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return f.Create(ctx, o)
+}
+
 func (f *fakeOrderRepo) FindByID(_ context.Context, id int) (*domain.Order, error) {
 	if o, ok := f.orders[id]; ok {
 		return copyOrder(o), nil
@@ -119,7 +143,9 @@ func orderFixture(t *testing.T, userIDs ...int) (*service.OrderService, *fakeMen
 		}
 	}
 	itemRepo := newFakeMenuItemRepo()
-	svc := service.NewOrderService(newFakeOrderRepo(), itemRepo, chefRepo, nil, nil, nil, domain.FeePolicy{}, nil, nil)
+	orders := newFakeOrderRepo()
+	orders.items = itemRepo
+	svc := service.NewOrderService(orders, itemRepo, chefRepo, nil, nil, nil, domain.FeePolicy{}, nil, nil)
 	return svc, itemRepo, chefRepo
 }
 
@@ -777,10 +803,12 @@ func TestOrderService_PromoDiscount(t *testing.T) {
 		t.Fatalf("seed chef: %v", err)
 	}
 	items := newFakeMenuItemRepo()
-	svc := service.NewOrderService(newFakeOrderRepo(), items, chefRepo, nil, nil, nil, domain.FeePolicy{}, nil, nil)
+	orders := newFakeOrderRepo()
+	svc := service.NewOrderService(orders, items, chefRepo, nil, nil, nil, domain.FeePolicy{}, nil, nil)
 	promos := &svcPromoRepo{promo: &domain.PromoCode{
 		ID: 1, Code: "SAVE10", DiscountType: domain.PromoPercent, DiscountValue: 10, IsActive: true,
 	}}
+	orders.promos = promos
 	svc.SetPromoRepository(promos)
 
 	a := seedItem(t, items, 1, 100, 10)

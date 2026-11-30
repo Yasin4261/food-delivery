@@ -54,6 +54,7 @@ func (r *AccountRepository) Anonymise(ctx context.Context, userID int) error {
 			address = NULL, city = NULL, state = NULL, zip_code = NULL,
 			latitude = NULL, longitude = NULL,
 			password_hash = '',
+			session_version = session_version + 1,
 			is_active = false,
 			email_notifications = false,
 			updated_at = now()
@@ -83,6 +84,17 @@ func (r *AccountRepository) Anonymise(ctx context.Context, userID int) error {
 	// Personal-only rows with no counterparty: delete outright.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM addresses WHERE user_id = $1`, userID); err != nil {
 		return fmt.Errorf("anonymise addresses: %w", err)
+	}
+
+	// Keep only the gateway references required to finish removal after commit.
+	if _, err := tx.ExecContext(ctx, `
+        WITH cards AS (
+            DELETE FROM payment_methods WHERE user_id = $1
+            RETURNING card_user_key, card_token
+        )
+        INSERT INTO saved_card_removals (card_user_key, card_token)
+        SELECT card_user_key, card_token FROM cards ON CONFLICT DO NOTHING`, userID); err != nil {
+		return fmt.Errorf("queue account card removals: %w", err)
 	}
 
 	// Chat: keep the threads (the other party's context) but tombstone the

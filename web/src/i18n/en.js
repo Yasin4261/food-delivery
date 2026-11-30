@@ -85,6 +85,7 @@ export default {
     passwordsMismatch: 'passwords do not match',
   },
   verify: {
+    localInbox: 'Open test inbox',
     banner: 'Please verify your email address to secure your account.',
     resend: 'Resend link',
     resent: 'Verification link sent — check your inbox.',

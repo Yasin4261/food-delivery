@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"time"
 
 	"github.com/Yasin4261/food-delivery/internal/domain"
 )
@@ -71,11 +74,43 @@ func scanOrderItem(s interface{ Scan(...any) error }) (*domain.OrderItem, error)
 
 // Create persists an order and its items in one transaction.
 func (r *OrderRepository) Create(ctx context.Context, o *domain.Order) error {
+	return r.create(ctx, o, false, 0)
+}
+
+func (r *OrderRepository) CreateCheckout(ctx context.Context, o *domain.Order, promoID int) error {
+	return r.create(ctx, o, true, promoID)
+}
+
+func (r *OrderRepository) create(ctx context.Context, o *domain.Order, checkout bool, promoID int) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if checkout {
+		if err := reserveCheckoutStock(ctx, tx, o.Items); err != nil {
+			return err
+		}
+		if promoID != 0 {
+			promo, err := scanPromo(tx.QueryRowContext(ctx, `SELECT `+promoColumns+` FROM promo_codes WHERE id = $1 FOR UPDATE`, promoID))
+			if errors.Is(err, sql.ErrNoRows) {
+				return domain.ErrPromoNotFound
+			}
+			if err != nil {
+				return fmt.Errorf("lock checkout promo: %w", err)
+			}
+			if err := promo.Redeemable(o.Subtotal, time.Now()); err != nil {
+				return err
+			}
+			if o.PromoCode == nil || promo.Code != *o.PromoCode || promo.DiscountFor(o.Subtotal) != o.Discount {
+				return domain.ErrPromoNotRedeemable
+			}
+			if err := redeemPromo(ctx, tx, promoID); err != nil {
+				return err
+			}
+		}
+	}
 
 	orderQuery := `
 		INSERT INTO orders (
@@ -134,6 +169,35 @@ func (r *OrderRepository) Create(ctx context.Context, o *domain.Order) error {
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit order: %w", err)
+	}
+	return nil
+}
+
+// reserveCheckoutStock locks rows in id order so overlapping carts cannot lock
+// the same items in opposite orders. Repeated cart lines share one quantity.
+func reserveCheckoutStock(ctx context.Context, tx *sql.Tx, items []*domain.OrderItem) error {
+	quantities := make(map[int]int64, len(items))
+	for _, item := range items {
+		const maxStock = 1<<31 - 1 // available_quantity is a PostgreSQL integer
+		quantity := min(int64(item.Quantity), maxStock+1)
+		quantities[item.MenuItemID] = min(quantities[item.MenuItemID]+quantity, maxStock+1)
+	}
+	for _, id := range slices.Sorted(maps.Keys(quantities)) {
+		var active, available, unlimited bool
+		err := tx.QueryRowContext(ctx, `
+            SELECT is_active, is_available, is_unlimited FROM menu_items WHERE id = $1 FOR UPDATE`, id).
+			Scan(&active, &available, &unlimited)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && (!active || !available) {
+			return domain.ErrItemNotOrderable
+		}
+		if err != nil {
+			return fmt.Errorf("lock checkout item: %w", err)
+		}
+		if !unlimited {
+			if err := decrementStock(ctx, tx, id, quantities[id]); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

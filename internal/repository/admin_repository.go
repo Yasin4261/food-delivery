@@ -68,7 +68,7 @@ func (r *AdminRepository) ListUsers(ctx context.Context, f domain.AdminUserFilte
 func (r *AdminRepository) SetUserActive(ctx context.Context, e *domain.AuditEntry, userID int, active bool) error {
 	return r.auditBoolToggle(ctx, e, "is_active",
 		`SELECT is_active FROM users WHERE id = $1 FOR UPDATE`,
-		`UPDATE users SET is_active = $2, updated_at = now() WHERE id = $1`,
+		`UPDATE users SET is_active = $2, session_version = session_version + CASE WHEN is_active <> $2 THEN 1 ELSE 0 END, updated_at = now() WHERE id = $1`,
 		userID, active, domain.ErrUserNotFound)
 }
 

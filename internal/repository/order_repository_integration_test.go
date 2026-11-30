@@ -382,3 +382,63 @@ func TestOrderRepository_AuditedUpdates(t *testing.T) {
 		t.Errorf("audit row = actor %d reason %q, want %d/customer request", actor, reason, admin.ID)
 	}
 }
+
+func TestCheckout_ConcurrentLastPortion(t *testing.T) {
+	resetDB(t)
+	orders := repository.NewOrderRepository(testDB)
+	customer := seedUser(t, "checkout@example.com")
+	chef := seedChef(t, seedUser(t, "cook@example.com").ID)
+	menu := seedMenu(t, chef.ID)
+	dish := seedItem(t, menu.ID, chef.ID, 5, 1)
+	results := make(chan error, 2)
+
+	for _, code := range []string{"LAST-1", "LAST-2"} {
+		go func() {
+			order := buildOrder(customer.ID, code, domain.NewOrderItem(dish.ID, chef.ID, dish.Name, 1, dish.Price))
+			results <- orders.CreateCheckout(ctx(), order, 0)
+		}()
+	}
+	first, second := <-results, <-results
+	if !((first == nil && errors.Is(second, domain.ErrItemOutOfStock)) ||
+		(second == nil && errors.Is(first, domain.ErrItemOutOfStock))) {
+		t.Fatalf("want one success and one out-of-stock error, got %v and %v", first, second)
+	}
+	_, count, err := orders.ListByUser(ctx(), customer.ID, 10, 0)
+	if err != nil || count != 1 {
+		t.Fatalf("persisted count = %d, err = %v", count, err)
+	}
+}
+
+func TestCheckout_RollsBackStockAndPromoWhenOrderCannotPersist(t *testing.T) {
+	resetDB(t)
+	orders := repository.NewOrderRepository(testDB)
+	items := repository.NewMenuItemRepository(testDB)
+	promos := repository.NewPromoRepository(testDB)
+	customer := seedUser(t, "checkout@example.com")
+	chef := seedChef(t, seedUser(t, "cook@example.com").ID)
+	menu := seedMenu(t, chef.ID)
+	dish := seedItem(t, menu.ID, chef.ID, 5, 2)
+	promo := &domain.PromoCode{Code: "ROLLBACK", DiscountType: domain.PromoFixed, DiscountValue: 1, IsActive: true}
+	if err := promos.Create(ctx(), promo); err != nil {
+		t.Fatal(err)
+	}
+	original := buildOrder(customer.ID, "DUPLICATE", domain.NewOrderItem(dish.ID, chef.ID, dish.Name, 1, dish.Price))
+	if err := orders.Create(ctx(), original); err != nil {
+		t.Fatal(err)
+	}
+	order := buildOrder(customer.ID, original.OrderCode, domain.NewOrderItem(dish.ID, chef.ID, dish.Name, 1, dish.Price))
+	order.PromoCode = &promo.Code
+	order.Discount = promo.DiscountFor(order.Subtotal)
+	order.TotalPrice -= order.Discount
+	if err := orders.CreateCheckout(ctx(), order, promo.ID); err == nil {
+		t.Fatal("duplicate order code should fail")
+	}
+	storedDish, err := items.FindByID(ctx(), dish.ID)
+	if err != nil || *storedDish.AvailableQuantity != 2 {
+		t.Fatalf("stock changed after rollback: %v", err)
+	}
+	storedPromo, err := promos.FindByCode(ctx(), promo.Code)
+	if err != nil || storedPromo.UsedCount != 0 {
+		t.Fatalf("promo usage changed after rollback: %v", err)
+	}
+}

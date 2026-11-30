@@ -229,3 +229,10 @@ docker exec food_delivery_db_prod dropdb -U postgres drill
   `https://api.iyzipay.com` after verifying with test cards (issue #51).
 - Postgres is reachable **only** on the internal Docker network; the backup
   sidecar reaches it there too — 5432 is never exposed to the host.
+
+
+### Authentication settings
+
+Generate a separate signing key for each deployment with `openssl rand -hex 32`. The API requires at least 32 bytes outside development and rejects known example values. After deploying the session version migration, users sign in again. Password changes, password resets and account deactivation invalidate existing sessions.
+
+The production and staging Compose files give Caddy a dedicated proxy network and set `TRUSTED_PROXY_CIDRS` to its exact address. For custom deployment topologies, set this variable to the comma-separated addresses or CIDRs of controlled proxies that sanitize forwarding headers. With an empty setting the API identifies callers by their connection peer.

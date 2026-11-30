@@ -89,6 +89,8 @@ API running:
 cd web && npm install && npm run dev   # http://localhost:5173 (proxies /api to :8080)
 ```
 
+Open the local test inbox at [localhost:8025](http://localhost:8025) for verification and password-reset messages. Local Compose sends these messages to Mailpit. The web app links to the inbox from its verification banner.
+
 See [`web/README.md`](./web/README.md) for details.
 
 ### Production

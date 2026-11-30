@@ -198,7 +198,7 @@ func (h *ChatHandler) WebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	client := newWSClient(conn)
 	h.hub.join(id, client)
-	go client.writePump()
+	go client.writePump(r.Context())
 
 	defer func() {
 		h.hub.leave(id, client)
@@ -208,7 +208,7 @@ func (h *ChatHandler) WebSocket(w http.ResponseWriter, r *http.Request) {
 
 	for {
 		_, data, err := conn.ReadMessage()
-		if err != nil {
+		if err != nil || !middleware.SessionIsValid(r.Context()) {
 			return
 		}
 		var in postMessageRequest

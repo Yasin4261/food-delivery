@@ -10,6 +10,7 @@ const auth = useAuthStore()
 // login payload) does not trigger a false banner.
 const show = computed(() => auth.isAuthenticated && auth.user && auth.user.is_verified === false)
 
+const localInbox = import.meta.env.DEV && ["localhost", "127.0.0.1"].includes(window.location.hostname)
 const sending = ref(false)
 const sent = ref(false)
 
@@ -30,6 +31,9 @@ async function resend() {
   <div v-if="show" class="border-b border-amber-200 bg-amber-50">
     <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm text-amber-800">
       <span>✉️ {{ sent ? $t('verify.resent') : $t('verify.banner') }}</span>
+      <a v-if="localInbox" href="http://localhost:8025" target="_blank" rel="noopener" class="font-medium underline">
+        {{ $t('verify.localInbox') }}
+      </a>
       <button v-if="!sent" class="font-medium underline hover:no-underline" :disabled="sending" @click="resend">
         {{ $t('verify.resend') }}
       </button>

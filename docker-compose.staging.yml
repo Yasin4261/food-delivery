@@ -41,6 +41,7 @@ services:
         condition: service_healthy
     environment:
       PORT: "8080"
+      TRUSTED_PROXY_CIDRS: 172.29.242.2/32
       ENV: "staging"
       DATABASE_URL: "postgres://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/${DB_NAME:-food_delivery}?sslmode=disable"
       # Staging is internet-reachable, so a real secret is still required
@@ -69,7 +70,7 @@ services:
       ETA_MINUTES: ${ETA_MINUTES:-45}
     volumes:
       - uploads_data_staging:/app/uploads
-    networks: [staging]
+    networks: [staging, proxy]
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -94,12 +95,18 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    networks: [staging]
+    networks:
+      proxy:
+        ipv4_address: 172.29.242.2
     volumes:
       - caddy_data_staging:/data
       - caddy_config_staging:/config
 
 networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.29.242.0/29
   staging:
     name: food_delivery_staging
 

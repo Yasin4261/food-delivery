@@ -65,6 +65,7 @@ func (f *fakeUserRepo) FindByUsername(_ context.Context, username string) (*doma
 func (f *fakeUserRepo) UpdatePassword(_ context.Context, userID int, passwordHash string) error {
 	if u, ok := f.users[userID]; ok {
 		u.PasswordHash = passwordHash
+		u.SessionVersion++
 		return nil
 	}
 	return domain.ErrUserNotFound
@@ -96,6 +97,7 @@ func (f *fakeUserRepo) UpdateProfile(_ context.Context, u *domain.User) error {
 
 // fakeResetRepo is an in-memory domain.PasswordResetRepository for HTTP tests.
 type fakeResetRepo struct {
+	users  domain.UserRepository
 	byHash map[string]*domain.PasswordResetToken
 	nextID int
 }
@@ -117,9 +119,12 @@ func (f *fakeResetRepo) FindByHash(_ context.Context, hash string) (*domain.Pass
 	}
 	return nil, domain.ErrResetTokenNotFound
 }
-func (f *fakeResetRepo) MarkUsed(_ context.Context, id int) error {
+func (f *fakeResetRepo) Redeem(ctx context.Context, token *domain.PasswordResetToken, passwordHash string) error {
 	for _, t := range f.byHash {
-		if t.ID == id {
+		if t.ID == token.ID && t.Usable(time.Now()) {
+			if err := f.users.UpdatePassword(ctx, t.UserID, passwordHash); err != nil {
+				return err
+			}
 			now := time.Now()
 			t.UsedAt = &now
 			return nil
@@ -213,7 +218,9 @@ func buildTestServerWithLimit(limit int) testDeps {
 	itemRepo := newFakeMenuItemRepo()
 	userRepo := newFakeUserRepo()
 	mail := &recordingMailer{}
-	authService := service.NewAuthService(userRepo, newFakeResetRepo(), mail, "test-secret", time.Hour, "http://app.test")
+	resets := newFakeResetRepo()
+	resets.users = userRepo
+	authService := service.NewAuthService(userRepo, resets, mail, "test-secret", time.Hour, "http://app.test")
 	authService.SetEmailVerification(newFakeVerificationRepo())
 	hoursRepo := newFakeChefHoursRepo()
 	chefService := service.NewChefService(chefRepo, hoursRepo, nil)
@@ -224,6 +231,8 @@ func buildTestServerWithLimit(limit int) testDeps {
 	paymentService.SetPaymentMethods(newFakePaymentMethodRepo())
 	promoRepo := newFakePromoRepo()
 	orderService := service.NewOrderService(orderRepo, itemRepo, chefRepo, addressRepo, hoursRepo, nil, domain.FeePolicy{}, paymentService, nil)
+	orderRepo.items = itemRepo
+	orderRepo.promos = promoRepo
 	orderService.SetPromoRepository(promoRepo)
 	addressService := service.NewAddressService(addressRepo)
 	favoriteService := service.NewFavoriteService(newFakeFavoriteRepo(chefRepo), chefRepo)

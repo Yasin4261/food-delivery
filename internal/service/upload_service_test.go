@@ -3,7 +3,9 @@ package service_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -232,5 +234,22 @@ func TestUploadService_DishGalleryCapAndAuth(t *testing.T) {
 	}
 	if _, err := svc.RemoveDishGalleryImage(ctx, 2, 1, "x"); !errors.Is(err, domain.ErrForbidden) {
 		t.Errorf("foreign gallery remove = %v, want ErrForbidden", err)
+	}
+}
+
+func TestUploadService_RejectsOverLimitDimensions(t *testing.T) {
+	svc, store, _, _ := uploadFixture(t)
+	data := tinyPNG(t).Bytes()
+	// Change just the PNG header. DecodeConfig can read it without decoding pixels.
+	binary.BigEndian.PutUint32(data[16:20], 9000)
+	binary.BigEndian.PutUint32(data[29:33], crc32.ChecksumIEEE(data[12:29]))
+	if cfg, err := png.DecodeConfig(bytes.NewReader(data)); err != nil || cfg.Width != 9000 {
+		t.Fatalf("invalid test header: %v", err)
+	}
+	if _, err := svc.UploadDishImage(context.Background(), 1, 1, bytes.NewReader(data)); !errors.Is(err, domain.ErrUnsupportedImage) {
+		t.Fatalf("large dimensions: %v", err)
+	}
+	if store.n != 0 {
+		t.Fatal("oversized image reached storage")
 	}
 }

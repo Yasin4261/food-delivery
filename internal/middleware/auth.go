@@ -3,6 +3,10 @@ package middleware
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/Yasin4261/food-delivery/internal/domain"
 	"net/http"
 	"strings"
 
@@ -13,16 +17,40 @@ import (
 // an interface keeps the middleware decoupled from the concrete service.
 type TokenParser interface {
 	ParseToken(token string) (*service.Claims, error)
+	ValidateSession(ctx context.Context, claims *service.Claims) error
 }
 
 // Denylist reports whether a token id (jti) has been revoked.
 type Denylist interface {
-	IsRevoked(jti string) bool
+	IsRevoked(jti string) (bool, error)
 }
 
 type contextKey string
 
 const claimsKey contextKey = "auth_claims"
+const sessionCheckKey contextKey = "session_check"
+
+// SessionIsValid rechecks the authenticated session for long-lived requests.
+func SessionIsValid(ctx context.Context) bool {
+	check, ok := ctx.Value(sessionCheckKey).(func(context.Context) error)
+	return ok && check(ctx) == nil
+}
+
+func (a *Auth) validate(ctx context.Context, claims *service.Claims) error {
+	if claims.ExpiresAt != nil && !time.Now().Before(claims.ExpiresAt.Time) {
+		return domain.ErrInvalidCredentials
+	}
+	if a.denylist != nil {
+		revoked, err := a.denylist.IsRevoked(claims.ID)
+		if err != nil {
+			return err
+		}
+		if revoked {
+			return domain.ErrInvalidCredentials
+		}
+	}
+	return a.parser.ValidateSession(ctx, claims)
+}
 
 // Auth holds the dependencies for authentication middleware.
 type Auth struct {
@@ -71,12 +99,18 @@ func (a *Auth) Require(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "invalid or expired token")
 			return
 		}
-		if a.denylist != nil && a.denylist.IsRevoked(claims.ID) {
-			writeError(w, http.StatusUnauthorized, "token has been revoked")
+		check := func(ctx context.Context) error { return a.validate(ctx, claims) }
+		if err := check(r.Context()); err != nil {
+			if errors.Is(err, domain.ErrInvalidCredentials) {
+				writeError(w, http.StatusUnauthorized, "invalid session")
+			} else {
+				writeError(w, http.StatusServiceUnavailable, "session validation unavailable")
+			}
 			return
 		}
 
 		ctx := context.WithValue(r.Context(), claimsKey, claims)
+		ctx = context.WithValue(ctx, sessionCheckKey, check)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

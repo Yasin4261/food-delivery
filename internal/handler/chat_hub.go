@@ -1,7 +1,10 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+
+	"github.com/Yasin4261/food-delivery/internal/middleware"
 	"sync"
 	"time"
 
@@ -72,11 +75,26 @@ func newWSClient(conn *websocket.Conn) *wsClient {
 }
 
 // writePump drains the send queue to the socket until it is closed.
-func (c *wsClient) writePump() {
-	for data := range c.send {
-		_ = c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		if err := c.conn.WriteMessage(websocket.TextMessage, data); err != nil {
+func (c *wsClient) writePump(ctx context.Context) {
+	defer c.conn.Close()
+	check := time.NewTicker(15 * time.Second)
+	defer check.Stop()
+	for {
+		select {
+		case <-ctx.Done():
 			return
+		case <-check.C:
+			if !middleware.SessionIsValid(ctx) {
+				return
+			}
+		case data, ok := <-c.send:
+			if !ok || !middleware.SessionIsValid(ctx) {
+				return
+			}
+			_ = c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if err := c.conn.WriteMessage(websocket.TextMessage, data); err != nil {
+				return
+			}
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -65,9 +66,10 @@ func (e ValidationError) Error() string { return e.Msg }
 
 // Claims is the JWT payload carried in the bearer token.
 type Claims struct {
-	UserID int    `json:"uid"`
-	Email  string `json:"email"`
-	Role   string `json:"role"`
+	UserID         int    `json:"uid"`
+	SessionVersion int64  `json:"sv"`
+	Email          string `json:"email"`
+	Role           string `json:"role"`
 	jwt.RegisteredClaims
 }
 
@@ -302,10 +304,7 @@ func (s *AuthService) ResetPassword(ctx context.Context, rawToken, newPassword s
 	if err != nil {
 		return fmt.Errorf("hash password: %w", err)
 	}
-	if err := s.users.UpdatePassword(ctx, token.UserID, string(hash)); err != nil {
-		return err
-	}
-	return s.resets.MarkUsed(ctx, token.ID)
+	return s.resets.Redeem(ctx, token, string(hash))
 }
 
 // ChangePassword sets a new password for a logged-in user after verifying the
@@ -398,15 +397,30 @@ func (s *AuthService) ParseToken(tokenString string) (*Claims, error) {
 			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
 		}
 		return s.jwtSecret, nil
-	})
+	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
 	if err != nil {
 		return nil, err
 	}
 	claims, ok := token.Claims.(*Claims)
-	if !ok || !token.Valid {
+	if !ok || !token.Valid || claims.ID == "" {
 		return nil, fmt.Errorf("invalid token")
 	}
 	return claims, nil
+}
+
+// ValidateSession checks that the account still permits use of these claims.
+func (s *AuthService) ValidateSession(ctx context.Context, claims *Claims) error {
+	user, err := s.users.FindByID(ctx, claims.UserID)
+	if errors.Is(err, domain.ErrUserNotFound) {
+		return domain.ErrInvalidCredentials
+	}
+	if err != nil {
+		return err
+	}
+	if !user.IsActive || user.SessionVersion != claims.SessionVersion || user.Role != claims.Role {
+		return domain.ErrInvalidCredentials
+	}
+	return nil
 }
 
 // issue mints a JWT for the user and clears the hash before returning.
@@ -418,9 +432,10 @@ func (s *AuthService) issue(user *domain.User) (*AuthResult, error) {
 		return nil, err
 	}
 	claims := Claims{
-		UserID: user.ID,
-		Email:  user.Email,
-		Role:   user.Role,
+		UserID:         user.ID,
+		SessionVersion: user.SessionVersion,
+		Email:          user.Email,
+		Role:           user.Role,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        jti, // enables per-token revocation (see TokenDenylist)
 			ExpiresAt: jwt.NewNumericDate(expiresAt),

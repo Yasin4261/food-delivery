@@ -24,7 +24,7 @@ func NewUserRepository(db *sql.DB) *UserRepository {
 const userColumns = `
 	id, username, email, password_hash, phone_number,
 	address, city, state, zip_code, latitude, longitude,
-	role, is_verified, is_active, email_notifications, created_at, updated_at`
+	role, is_verified, is_active, email_notifications, created_at, updated_at, session_version`
 
 // Create inserts a user and back-fills its generated ID and timestamps.
 func (r *UserRepository) Create(ctx context.Context, user *domain.User) error {
@@ -34,14 +34,14 @@ func (r *UserRepository) Create(ctx context.Context, user *domain.User) error {
 			address, city, state, zip_code, latitude, longitude,
 			role, is_verified, is_active, email_notifications, created_at, updated_at
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-		RETURNING id, created_at, updated_at`
+		RETURNING id, created_at, updated_at, session_version`
 
 	err := r.db.QueryRowContext(
 		ctx, query,
 		user.Username, user.Email, user.PasswordHash, user.PhoneNumber,
 		user.Address, user.City, user.State, user.ZipCode, user.Latitude, user.Longitude,
 		user.Role, user.IsVerified, user.IsActive, user.EmailNotifications, user.CreatedAt, user.UpdatedAt,
-	).Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt)
+	).Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt, &user.SessionVersion)
 	if err != nil {
 		return fmt.Errorf("create user: %w", err)
 	}
@@ -66,7 +66,7 @@ func (r *UserRepository) FindByUsername(ctx context.Context, username string) (*
 // UpdatePassword sets a user's password hash.
 func (r *UserRepository) UpdatePassword(ctx context.Context, userID int, passwordHash string) error {
 	res, err := r.db.ExecContext(ctx,
-		`UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1`, userID, passwordHash)
+		`UPDATE users SET password_hash = $2, session_version = session_version + 1, updated_at = now() WHERE id = $1 AND is_active`, userID, passwordHash)
 	if err != nil {
 		return fmt.Errorf("update password: %w", err)
 	}
@@ -117,7 +117,7 @@ func scanUser(s interface{ Scan(...any) error }) (*domain.User, error) {
 	err := s.Scan(
 		&u.ID, &u.Username, &u.Email, &u.PasswordHash, &u.PhoneNumber,
 		&u.Address, &u.City, &u.State, &u.ZipCode, &u.Latitude, &u.Longitude,
-		&u.Role, &u.IsVerified, &u.IsActive, &u.EmailNotifications, &u.CreatedAt, &u.UpdatedAt,
+		&u.Role, &u.IsVerified, &u.IsActive, &u.EmailNotifications, &u.CreatedAt, &u.UpdatedAt, &u.SessionVersion,
 	)
 	return u, err
 }

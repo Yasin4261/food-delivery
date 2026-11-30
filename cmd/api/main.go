@@ -63,11 +63,15 @@ func main() {
 	m := metrics.New()
 	m.RegisterDB(db.DB)
 
+	// Listen for SIGINT/SIGTERM so we can drain in-flight requests on deploy.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	// Global middleware (outermost first): CORS, then structured per-request
 	// logging, then metric recording, then the app.
 	app := middleware.CORS(cfg.AllowedOrigins)(
 		middleware.RequestLogger(logger)(
-			m.Middleware(initializeApp(db, cfg, version, m)),
+			m.Middleware(initializeApp(ctx, db, cfg, version, m)),
 		),
 	)
 
@@ -77,7 +81,7 @@ func main() {
 	// origin — only Prometheus on the internal network scrapes it.
 	root := http.NewServeMux()
 	root.Handle("/metrics", m.Handler())
-	root.Handle("/", app)
+	root.Handle("/", middleware.ClientIP(cfg.TrustedProxies)(app))
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -87,10 +91,6 @@ func main() {
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-
-	// Listen for SIGINT/SIGTERM so we can drain in-flight requests on deploy.
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	go func() {
 		log.Printf("starting server on %s (env=%s, version=%s)", srv.Addr, cfg.Env, version)
@@ -113,7 +113,7 @@ func main() {
 // initializeApp is the composition root: it constructs the concrete adapters
 // and wires them into the core. As features are added, new repositories,
 // services and handlers are assembled here.
-func initializeApp(db *database.DB, cfg *config.Config, version string, m *metrics.Metrics) http.Handler {
+func initializeApp(ctx context.Context, db *database.DB, cfg *config.Config, version string, m *metrics.Metrics) http.Handler {
 	// Repositories (driven adapters).
 	userRepo := repository.NewUserRepository(db.DB)
 	chefRepo := repository.NewChefRepository(db.DB)
@@ -165,6 +165,7 @@ func initializeApp(db *database.DB, cfg *config.Config, version string, m *metri
 	menuService := service.NewMenuService(chefRepo, menuRepo, menuItemRepo)
 	paymentService := service.NewPaymentService(paymentSessionRepo, orderRepo, userRepo, gateway, cfg.AppBaseURL)
 	paymentService.SetPaymentMethods(paymentMethodRepo)
+	go service.RunCardRemovals(ctx, paymentMethodRepo, gateway)
 	addressRepo := repository.NewAddressRepository(db.DB)
 	addressService := service.NewAddressService(addressRepo)
 	promoRepo := repository.NewPromoRepository(db.DB)

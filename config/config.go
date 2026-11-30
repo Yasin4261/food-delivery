@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ type Config struct {
 	JWTExpiration  time.Duration
 	AutoMigrate    bool
 	AllowedOrigins []string
+	TrustedProxies []netip.Prefix
 
 	// Mail. When SMTPHost is empty the app uses the dev logging mailer.
 	SMTPHost     string
@@ -94,6 +96,14 @@ func LoadConfig() (*Config, error) {
 		UploadDir: getEnv("UPLOAD_DIR", "uploads"),
 
 		Timezone: getEnv("TIMEZONE", "Europe/Istanbul"),
+	}
+
+	for _, cidr := range splitAndTrim(getEnv("TRUSTED_PROXY_CIDRS", "")) {
+		prefix, err := netip.ParsePrefix(cidr)
+		if err != nil || prefix.Bits() == 0 || prefix.Addr().Is4In6() {
+			return nil, fmt.Errorf("invalid TRUSTED_PROXY_CIDRS entry %q", cidr)
+		}
+		cfg.TrustedProxies = append(cfg.TrustedProxies, prefix.Masked())
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -195,14 +205,21 @@ func envFloat(key string, fallback float64) (float64, error) {
 // must never be used outside development.
 const placeholderJWTSecret = "change-me-in-production"
 
-// validateJWTSecret fails fast on a missing secret, and on the known weak
-// placeholder in any non-development environment.
+// validateJWTSecret rejects short secrets and shipped examples outside development.
 func validateJWTSecret(cfg *Config) error {
 	if cfg.JWTSecret == "" {
 		return fmt.Errorf("JWT_SECRET is required")
 	}
-	if cfg.Env != "development" && cfg.JWTSecret == placeholderJWTSecret {
-		return fmt.Errorf("JWT_SECRET is set to the insecure placeholder; set a strong secret in env=%q", cfg.Env)
+	if cfg.Env != "development" {
+		secret := strings.TrimSpace(cfg.JWTSecret)
+		switch secret {
+		case placeholderJWTSecret, "change-me-openssl-rand-hex-32",
+			"replace-with-output-of-openssl-rand-hex-32", "dev-secret-key-not-for-production":
+			return fmt.Errorf("JWT_SECRET is set to an insecure placeholder in env=%q", cfg.Env)
+		}
+		if len(secret) < 32 {
+			return fmt.Errorf("JWT_SECRET must be at least 32 bytes in env=%q", cfg.Env)
+		}
 	}
 	return nil
 }

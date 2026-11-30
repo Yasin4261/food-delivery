@@ -175,7 +175,18 @@ func (r *MenuItemRepository) Deactivate(ctx context.Context, id int) error {
 // refusing to go negative. It returns ErrItemOutOfStock when no row matches
 // (insufficient stock, or the item is unlimited / has no tracked quantity).
 func (r *MenuItemRepository) DecrementStock(ctx context.Context, id, qty int) error {
-	res, err := r.db.ExecContext(ctx, `
+	return decrementStock(ctx, r.db, id, int64(qty))
+}
+
+type sqlExecer interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func decrementStock(ctx context.Context, db sqlExecer, id int, qty int64) error {
+	if qty > 1<<31-1 {
+		return domain.ErrItemOutOfStock
+	}
+	res, err := db.ExecContext(ctx, `
 		UPDATE menu_items
 		SET available_quantity = available_quantity - $2, updated_at = now()
 		WHERE id = $1 AND is_unlimited = false
