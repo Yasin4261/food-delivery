@@ -20,6 +20,8 @@ npm run dev        # http://localhost:5173
 
 Point at a different backend with `VITE_API_TARGET=http://host:port npm run dev`.
 
+The storefront uses a responsive discovery page and kitchen menus. The sign-in and registration screens share its design and use the same English and Turkish catalogue.
+
 ### Currency
 
 Prices are rendered by `src/lib/money.js` (`formatMoney`), localised to the

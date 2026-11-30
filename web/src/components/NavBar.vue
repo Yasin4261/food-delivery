@@ -31,113 +31,62 @@ async function logout() {
 </script>
 
 <template>
-  <header class="sticky top-0 z-40 border-b border-gray-200 bg-white/80 backdrop-blur">
-    <nav class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-      <RouterLink to="/" class="flex items-center gap-2 text-lg font-bold tracking-tight text-gray-900">
-        <span class="text-xl">🍲</span>
+  <header class="sticky top-0 z-40 border-b border-line bg-canvas/95 backdrop-blur">
+    <nav :aria-label="$t('nav.main')" class="mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-2 px-4 sm:gap-x-4 sm:px-6">
+      <RouterLink :to="auth.isChef ? '/chef' : '/'" class="flex shrink-0 items-center gap-1.5 py-3 text-base sm:gap-2.5 sm:text-xl font-semibold tracking-tight">
+        <span class="brand-mark size-8 sm:size-10" aria-hidden="true">Hc</span>
         <span>Home<span class="text-brand-600">Chef</span></span>
       </RouterLink>
 
-      <div class="flex items-center gap-1">
-        <RouterLink v-if="!auth.isChef" to="/" class="nav-link" exact-active-class="router-link-active bg-brand-50">
-          {{ $t('nav.browse') }}
-        </RouterLink>
-        <RouterLink
-          v-if="auth.isAuthenticated && !auth.isChef"
-          to="/search"
-          class="nav-link"
-          exact-active-class="router-link-active bg-brand-50"
-        >
-          {{ $t('nav.search') }}
-        </RouterLink>
-        <template v-if="auth.isAuthenticated && auth.isChef">
-          <RouterLink to="/chef" class="nav-link relative" exact-active-class="router-link-active bg-brand-50">
+      <div v-if="auth.isAuthenticated" class="order-last flex w-full min-w-0 flex-wrap gap-0.5 border-t border-line py-2 lg:order-none lg:w-auto lg:border-0">
+        <template v-if="auth.isChef">
+          <RouterLink to="/chef" class="nav-link px-2 text-xs sm:px-3 sm:text-sm" exact-active-class="router-link-active">
             {{ $t('nav.dashboard') }}
-            <span
-              v-if="notifications.pendingChefOrders"
-              class="absolute -right-2 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white shadow-sm"
-              :title="$t('nav.pendingTitle')"
-              >{{ notifications.pendingChefOrders }}</span
-            >
+            <span v-if="notifications.pendingChefOrders" class="nav-count" :title="$t('nav.pendingTitle')">
+              {{ notifications.pendingChefOrders }}
+            </span>
           </RouterLink>
-          <RouterLink to="/chef/menus" class="nav-link" exact-active-class="router-link-active bg-brand-50">
+          <RouterLink to="/chef/menus" class="nav-link px-2 text-xs sm:px-3 sm:text-sm" exact-active-class="router-link-active">
             {{ $t('nav.myMenus') }}
           </RouterLink>
         </template>
-
-        <RouterLink v-if="auth.isAdmin" to="/admin" class="nav-link" exact-active-class="router-link-active bg-brand-50">
-          {{ $t('nav.admin') }}
-        </RouterLink>
-        <RouterLink
-          v-if="auth.isAuthenticated && !auth.isChef"
-          to="/orders"
-          class="nav-link relative"
-          exact-active-class="router-link-active bg-brand-50"
-        >
-          {{ $t('nav.myOrders') }}
-          <span
-            v-if="notifications.activeOrders"
-            class="absolute -right-2 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-600 px-1 text-xs font-bold text-white shadow-sm"
-            :title="$t('nav.activeTitle')"
-            >{{ notifications.activeOrders }}</span
-          >
-        </RouterLink>
-        <RouterLink
-          v-if="auth.isAuthenticated && !auth.isChef"
-          to="/favorites"
-          class="nav-link"
-          exact-active-class="router-link-active bg-brand-50"
-        >
-          {{ $t('nav.favorites') }}
-        </RouterLink>
-        <RouterLink
-          v-if="auth.isAuthenticated"
-          to="/chat"
-          class="nav-link"
-          exact-active-class="router-link-active bg-brand-50"
-        >
-          {{ $t('nav.chat') }}
-        </RouterLink>
+        <template v-else>
+          <RouterLink to="/" class="nav-link px-2 text-xs sm:px-3 sm:text-sm">{{ $t('nav.browse') }}</RouterLink>
+          <RouterLink to="/search" class="nav-link px-2 text-xs sm:px-3 sm:text-sm">{{ $t('nav.search') }}</RouterLink>
+          <RouterLink to="/orders" class="nav-link px-2 text-xs sm:px-3 sm:text-sm">
+            {{ $t('nav.myOrders') }}
+            <span v-if="notifications.activeOrders" class="nav-count" :title="$t('nav.activeTitle')">
+              {{ notifications.activeOrders }}
+            </span>
+          </RouterLink>
+          <RouterLink to="/favorites" class="nav-link px-2 text-xs sm:px-3 sm:text-sm">{{ $t('nav.favorites') }}</RouterLink>
+        </template>
+        <RouterLink to="/chat" class="nav-link px-2 text-xs sm:px-3 sm:text-sm">{{ $t('nav.chat') }}</RouterLink>
+        <RouterLink v-if="auth.isAdmin" to="/admin" class="nav-link px-2 text-xs sm:px-3 sm:text-sm">{{ $t('nav.admin') }}</RouterLink>
       </div>
 
-      <div class="ml-auto flex items-center gap-3">
+      <div class="ml-auto flex items-center gap-1.5 py-2 sm:gap-2">
         <button
-          class="rounded-md border border-gray-200 px-2 py-1 text-xs font-semibold uppercase text-gray-500 transition hover:bg-gray-50 hover:text-gray-800"
-          :title="otherLocale === 'tr' ? 'Türkçe' : 'English'"
+          type="button"
+          class="nav-link px-1.5 text-xs font-semibold uppercase sm:px-3"
+          :aria-label="otherLocale === 'tr' ? 'Türkçe' : 'English'"
           @click="setLocale(otherLocale)"
         >
           {{ otherLocale }}
         </button>
 
-        <RouterLink
-          v-if="auth.isAuthenticated && !auth.isChef"
-          to="/cart"
-          class="nav-link relative"
-          exact-active-class="router-link-active bg-brand-50"
-        >
-          {{ $t('nav.cart') }}
-          <span
-            v-if="cartCount"
-            class="absolute -right-2 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-600 px-1 text-xs font-bold text-white shadow-sm"
-            >{{ cartCount }}</span
-          >
-        </RouterLink>
-
         <template v-if="auth.isAuthenticated">
-          <RouterLink
-            to="/profile"
-            class="hidden items-center gap-2 rounded-full border border-gray-200 bg-white py-1 pl-1 pr-3 text-sm text-gray-600 transition hover:border-brand-200 hover:text-brand-700 sm:flex"
-            :title="$t('nav.profileTitle')"
-          >
-            <span class="flex h-6 w-6 items-center justify-center rounded-full bg-brand-100 text-xs font-bold text-brand-700">
-              {{ initial }}
-            </span>
-            {{ auth.user?.username || auth.user?.email }}
+          <RouterLink v-if="!auth.isChef" to="/cart" class="nav-link border border-line bg-white px-2 text-xs sm:px-3 sm:text-sm">
+            {{ $t('nav.cart') }}
+            <span v-if="cartCount" class="nav-count">{{ cartCount }}</span>
           </RouterLink>
-          <button class="btn-ghost" @click="logout">{{ $t('nav.logout') }}</button>
+          <RouterLink to="/profile" class="rounded-full p-0.5" :aria-label="$t('nav.profileTitle')" :title="$t('nav.profileTitle')">
+            <span class="flex size-8 items-center sm:size-9 justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-800">{{ initial }}</span>
+          </RouterLink>
+          <button type="button" class="nav-link px-2 text-xs sm:px-3 sm:text-sm" @click="logout">{{ $t('nav.logout') }}</button>
         </template>
         <template v-else>
-          <RouterLink to="/login" class="nav-link">{{ $t('nav.login') }}</RouterLink>
+          <RouterLink to="/login" class="nav-link px-2 text-xs sm:px-3 sm:text-sm">{{ $t('nav.login') }}</RouterLink>
           <RouterLink to="/register" class="btn-primary">{{ $t('nav.signup') }}</RouterLink>
         </template>
       </div>

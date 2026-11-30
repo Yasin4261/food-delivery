@@ -7,11 +7,11 @@ import VerifyBanner from '@/components/VerifyBanner.vue'
   <div class="flex min-h-screen flex-col">
     <NavBar />
     <VerifyBanner />
-    <main class="mx-auto w-full max-w-5xl grow px-4 py-8">
+    <main class="mx-auto w-full max-w-[1240px] grow px-4 py-6 sm:px-6 sm:py-10">
       <RouterView />
     </main>
-    <footer class="border-t border-gray-200 bg-white py-6">
-      <div class="mx-auto max-w-5xl px-4 text-center text-sm text-gray-400">
+    <footer class="border-t border-line py-5">
+      <div class="mx-auto max-w-[1240px] px-4 text-center text-xs text-gray-600">
         {{ $t('footer.tagline') }}
       </div>
     </footer>

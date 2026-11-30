@@ -57,7 +57,7 @@ test('chef sets up shop, customer orders, chef delivers, cash settles', async ({
   await register(cust, { username: `cust${run}`, email: customerEmail })
 
   // Browse shows the new kitchen; open it and add the dish.
-  await expect(cust.getByRole('heading', { name: 'Discover home chefs 🧑‍🍳' })).toBeVisible()
+  await expect(cust.getByRole('heading', { name: 'Discover home chefs' })).toBeVisible()
   await cust.getByText(kitchen).first().click()
   await expect(cust.getByRole('heading', { name: kitchen })).toBeVisible()
   await cust.getByRole('button', { name: '+ Add' }).first().click()

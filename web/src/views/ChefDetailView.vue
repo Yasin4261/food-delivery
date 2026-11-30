@@ -95,25 +95,32 @@ onMounted(async () => {
     </div>
 
     <template v-else-if="chef">
-      <div class="card flex items-start gap-4">
-        <img v-if="chef.image_url" :src="chef.image_url" :alt="chef.business_name" class="h-14 w-14 rounded-xl object-cover" />
-        <div v-else class="avatar h-14 w-14 text-2xl">{{ (chef.business_name || '?')[0].toUpperCase() }}</div>
-        <div class="min-w-0 grow">
+      <div class="grid overflow-hidden rounded-[2rem] border border-line bg-white sm:grid-cols-[minmax(0,1fr)_2fr]">
+        <div class="relative grid min-h-44 place-items-center overflow-hidden bg-brand-100 sm:min-h-64">
+          <img v-if="chef.image_url" :src="chef.image_url" alt="" class="absolute inset-0 h-full w-full object-cover" />
+          <div v-else aria-hidden="true" class="grid size-24 place-items-center rounded-full border border-brand-300 bg-brand-50 font-display text-5xl italic text-brand-700">
+            {{ (chef.business_name || '?')[0].toUpperCase() }}
+          </div>
+        </div>
+        <div class="flex min-w-0 flex-col items-start justify-center px-6 py-6 sm:px-8">
           <div class="flex flex-wrap items-center gap-2">
             <h1 class="page-title">{{ chef.business_name }}</h1>
             <span v-if="chef.is_online" class="badge bg-green-100 text-green-700">{{ $t('chef.online') }}</span>
             <span v-if="chef.is_open_now === false" class="badge bg-gray-100 text-gray-500">{{ $t('hours.closedBadge') }}</span>
             <button
               v-if="canFavorite"
-              class="ml-auto text-2xl transition hover:scale-110"
+              type="button"
+              class="ml-auto grid size-10 place-items-center rounded-full border border-line bg-canvas text-xl text-clay hover:border-brand-300"
+              :aria-pressed="favorites.has(chef.id)"
+              :aria-label="favorites.has(chef.id) ? $t('favorites.removeTitle') : $t('favorites.addTitle')"
               :title="favorites.has(chef.id) ? $t('favorites.removeTitle') : $t('favorites.addTitle')"
               @click="toggleFavorite"
             >
-              {{ favorites.has(chef.id) ? '❤️' : '🤍' }}
+              <span aria-hidden="true">{{ favorites.has(chef.id) ? '♥' : '♡' }}</span>
             </button>
           </div>
           <p v-if="chef.bio" class="mt-1 text-gray-600">{{ chef.bio }}</p>
-          <p class="mt-1 text-sm text-gray-500">📍 {{ chef.kitchen_address }}</p>
+          <p class="mt-1 text-sm text-gray-500">{{ chef.kitchen_address }}</p>
           <p class="mt-1 text-sm">
             <span class="badge bg-amber-50 text-amber-700">★ {{ chef.rating?.toFixed(1) ?? '—' }}</span>
             <span class="ml-1 text-gray-400">{{ chef.total_reviews }} · {{ $t('chef.reviews').toLowerCase() }}</span>
@@ -123,18 +130,18 @@ onMounted(async () => {
       </div>
 
       <div>
-        <h2 class="mb-3 text-lg font-semibold">{{ $t('chef.menu') }}</h2>
+        <h2 class="page-title mb-4">{{ $t('chef.menu') }}</h2>
         <div v-if="!items.length" class="empty-state">
           <span class="empty-state-emoji">🥘</span>
           <p class="font-medium text-gray-600">{{ $t('chef.noDishes') }}</p>
           <p class="text-sm">{{ $t('chef.noDishesHint') }}</p>
         </div>
         <div v-else class="grid gap-3 sm:grid-cols-2">
-          <div v-for="item in items" :key="item.id" class="card-hover flex items-start justify-between gap-3">
-            <img v-if="item.image_url" :src="item.image_url" :alt="item.name" class="h-16 w-16 shrink-0 rounded-lg object-cover" />
-            <div class="min-w-0 grow">
-              <h3 class="font-medium">{{ item.name }}</h3>
-              <p v-if="item.description" class="truncate text-sm text-gray-500">{{ item.description }}</p>
+          <div v-for="item in items" :key="item.id" class="card flex flex-wrap items-start justify-between gap-3">
+            <img v-if="item.image_url" :src="item.image_url" :alt="item.name" loading="lazy" class="size-16 shrink-0 rounded-xl object-cover sm:size-20" />
+            <div class="min-w-[8rem] flex-1">
+              <h3 class="font-display text-xl">{{ item.name }}</h3>
+              <p v-if="item.description" class="text-sm text-gray-600">{{ item.description }}</p>
               <p class="mt-1.5 flex flex-wrap items-center gap-1">
                 <span class="badge bg-brand-50 text-brand-700">{{ money(item.price) }}</span>
                 <span v-if="item.total_reviews" class="badge bg-amber-50 text-amber-700">
@@ -161,7 +168,7 @@ onMounted(async () => {
       </div>
 
       <div>
-        <h2 class="mb-3 text-lg font-semibold">{{ $t('chef.reviews') }} <span class="text-sm font-normal text-gray-400">({{ reviewsTotal }})</span></h2>
+        <h2 class="page-title mb-4">{{ $t('chef.reviews') }} <span class="text-sm font-normal text-gray-400">({{ reviewsTotal }})</span></h2>
         <div v-if="!reviews.length" class="empty-state">
           <span class="empty-state-emoji">⭐</span>
           <p class="font-medium text-gray-600">{{ $t('chef.noReviews') }}</p>
