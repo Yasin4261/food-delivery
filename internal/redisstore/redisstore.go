@@ -4,10 +4,7 @@
 // (middleware.Limiter). With Redis behind them, logout revocation and rate
 // limits are shared across API instances.
 //
-// Availability trade-off: on Redis errors both adapters FAIL OPEN (the token
-// is treated as not revoked; the request is allowed) with a logged warning —
-// an outage must not lock every user out. Harden to fail-closed if the threat
-// model demands it.
+// Revocation errors are surfaced to callers. Rate limiting logs Redis errors.
 package redisstore
 
 import (
@@ -36,34 +33,34 @@ func NewDenylist(rdb *redis.Client) *Denylist {
 func denyKey(jti string) string { return "denylist:" + jti }
 
 // Revoke marks a token id as revoked until its expiry.
-func (d *Denylist) Revoke(jti string, exp time.Time) {
+func (d *Denylist) Revoke(jti string, exp time.Time) error {
 	if jti == "" {
-		return
+		return nil
 	}
 	ttl := time.Until(exp)
 	if ttl <= 0 {
-		return // already expired; nothing to deny
+		return nil // already expired; nothing to deny
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
 	if err := d.rdb.Set(ctx, denyKey(jti), "1", ttl).Err(); err != nil {
-		slog.Warn("redis denylist: revoke failed", "error", err)
+		return fmt.Errorf("store revocation: %w", err)
 	}
+	return nil
 }
 
 // IsRevoked reports whether a token id is currently revoked.
-func (d *Denylist) IsRevoked(jti string) bool {
+func (d *Denylist) IsRevoked(jti string) (bool, error) {
 	if jti == "" {
-		return false
+		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
 	n, err := d.rdb.Exists(ctx, denyKey(jti)).Result()
 	if err != nil {
-		slog.Warn("redis denylist: lookup failed; failing open", "error", err)
-		return false
+		return false, fmt.Errorf("check revocation: %w", err)
 	}
-	return n > 0
+	return n > 0, nil
 }
 
 // RateLimiter is a Redis-backed fixed-window, per-key limiter (INCR + EXPIRE),

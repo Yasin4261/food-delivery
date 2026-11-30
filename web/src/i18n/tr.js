@@ -84,6 +84,7 @@ export default {
     passwordsMismatch: 'şifreler eşleşmiyor',
   },
   verify: {
+    localInbox: 'Test gelen kutusunu aç',
     banner: 'Hesabınızı güvence altına almak için lütfen e-posta adresinizi doğrulayın.',
     resend: 'Bağlantıyı tekrar gönder',
     resent: 'Doğrulama bağlantısı gönderildi — gelen kutunuzu kontrol edin.',

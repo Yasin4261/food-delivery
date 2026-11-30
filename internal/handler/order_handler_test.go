@@ -11,6 +11,8 @@ import (
 
 // fakeOrderRepo is an in-memory domain.OrderRepository for HTTP tests.
 type fakeOrderRepo struct {
+	items  *fakeMenuItemRepo
+	promos domain.PromoRepository
 	orders map[int]*domain.Order
 	nextID int
 	audits []*domain.AuditEntry // order-operation audit rows (#124)
@@ -50,6 +52,28 @@ func (f *fakeOrderRepo) Create(_ context.Context, o *domain.Order) error {
 	f.orders[o.ID] = cloneOrder(o, 0)
 	return nil
 }
+func (f *fakeOrderRepo) CreateCheckout(ctx context.Context, o *domain.Order, promoID int) error {
+	if f.promos != nil && promoID != 0 {
+		if err := f.promos.Redeem(ctx, promoID); err != nil {
+			return err
+		}
+	}
+	if f.items != nil {
+		for _, line := range o.Items {
+			item, err := f.items.FindByID(ctx, line.MenuItemID)
+			if err != nil {
+				return err
+			}
+			if !item.IsUnlimited {
+				if err := f.items.DecrementStock(ctx, line.MenuItemID, line.Quantity); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return f.Create(ctx, o)
+}
+
 func (f *fakeOrderRepo) FindByID(_ context.Context, id int) (*domain.Order, error) {
 	if o, ok := f.orders[id]; ok {
 		return cloneOrder(o, 0), nil

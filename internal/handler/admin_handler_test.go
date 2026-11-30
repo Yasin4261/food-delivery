@@ -827,9 +827,9 @@ func TestAdminHTTP_AuditAndWrites(t *testing.T) {
 		t.Error("promo.delete audit should capture a before snapshot")
 	}
 
-	// The audit log is read-only and admin-only.
-	if rec := do(t, srv, http.MethodGet, "/api/v2/admin/audit", chefToken, ""); rec.Code != http.StatusForbidden {
-		t.Errorf("chef reading audit = %d, want 403", rec.Code)
+	// Deactivation invalidates the chef’s previously issued session.
+	if rec := do(t, srv, http.MethodGet, "/api/v2/admin/audit", chefToken, ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("inactive chef reading audit = %d, want 401", rec.Code)
 	}
 }
 

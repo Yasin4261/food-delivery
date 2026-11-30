@@ -41,11 +41,11 @@ func TestDenylist_SharedAcrossInstances(t *testing.T) {
 	instanceA := NewDenylist(rdb)
 	instanceB := NewDenylist(rdb)
 
-	if instanceB.IsRevoked(jti) {
+	if revoked, err := instanceB.IsRevoked(jti); err != nil || revoked {
 		t.Fatal("fresh jti must not be revoked")
 	}
 	instanceA.Revoke(jti, time.Now().Add(time.Hour))
-	if !instanceB.IsRevoked(jti) {
+	if revoked, err := instanceB.IsRevoked(jti); err != nil || !revoked {
 		t.Error("revocation on instance A must be visible on instance B")
 	}
 }
@@ -56,17 +56,17 @@ func TestDenylist_ExpiresWithToken(t *testing.T) {
 	jti := fmt.Sprintf("jti-exp-%d", time.Now().UnixNano())
 
 	d.Revoke(jti, time.Now().Add(1*time.Second))
-	if !d.IsRevoked(jti) {
+	if revoked, err := d.IsRevoked(jti); err != nil || !revoked {
 		t.Fatal("should be revoked immediately after Revoke")
 	}
 	time.Sleep(1200 * time.Millisecond)
-	if d.IsRevoked(jti) {
+	if revoked, err := d.IsRevoked(jti); err != nil || revoked {
 		t.Error("revocation should expire with the token")
 	}
 
 	// Revoking an already-expired token is a no-op.
 	d.Revoke("expired-"+jti, time.Now().Add(-time.Minute))
-	if d.IsRevoked("expired-" + jti) {
+	if revoked, err := d.IsRevoked("expired-" + jti); err != nil || revoked {
 		t.Error("expired revocation must not be stored")
 	}
 }

@@ -42,6 +42,7 @@ services:
         condition: service_healthy
     environment:
       PORT: "8080"
+      TRUSTED_PROXY_CIDRS: 172.29.241.2/32
       ENV: "production"
       # In-network Postgres traffic; the container network is not TLS-enabled.
       DATABASE_URL: "postgres://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/${DB_NAME:-food_delivery}?sslmode=disable"
@@ -68,7 +69,7 @@ services:
     volumes:
       # Uploaded photos must survive container restarts/redeploys.
       - uploads_data:/app/uploads
-    networks: [prod]
+    networks: [prod, proxy]
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -97,7 +98,9 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    networks: [prod]
+    networks:
+      proxy:
+        ipv4_address: 172.29.241.2
     volumes:
       - caddy_data:/data
       - caddy_config:/config
@@ -182,5 +185,9 @@ volumes:
     driver: local
 
 networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.29.241.0/29
   prod:
     driver: bridge

@@ -58,3 +58,10 @@ type PaymentMethodRepository interface {
 	// token that is not the caller's is a no-op returning ErrCardNotFound.
 	Delete(ctx context.Context, userID int, cardToken string) error
 }
+
+// CardRemovalQueue keeps gateway removals retryable after account deletion.
+// Claim leases the next available removal. Done drops a processed removal.
+type CardRemovalQueue interface {
+	Claim(ctx context.Context) (id int64, card StoredCard, err error)
+	Done(ctx context.Context, id int64) error
+}

@@ -21,7 +21,8 @@ func resetTokenFromEmail(t *testing.T, body string) string {
 
 func TestPasswordReset_HTTPFlow(t *testing.T) {
 	srv, mail := newTestServerWithMailer()
-	_ = registerCustomerToken(t, srv, "cust", "cust@example.com")
+	oldToken := registerCustomerToken(t, srv, "cust", "cust@example.com")
+	otherToken := loginToken(t, srv, "cust@example.com")
 
 	// Forgot-password always 202, and never returns the token in the body.
 	rec := do(t, srv, http.MethodPost, "/api/v2/auth/forgot-password", "", `{"email":"cust@example.com"}`)
@@ -47,6 +48,12 @@ func TestPasswordReset_HTTPFlow(t *testing.T) {
 	if rec := do(t, srv, http.MethodPost, "/api/v2/auth/login", "",
 		`{"email":"cust@example.com","password":"brandnew"}`); rec.Code != http.StatusOK {
 		t.Errorf("login with new password = %d, want 200 (%s)", rec.Code, rec.Body)
+	}
+
+	for _, token := range []string{oldToken, otherToken} {
+		if rec := do(t, srv, http.MethodGet, "/api/v2/auth/me", token, ""); rec.Code != http.StatusUnauthorized {
+			t.Errorf("previous session = %d, want 401", rec.Code)
+		}
 	}
 
 	// The token is single-use → second attempt is 400.

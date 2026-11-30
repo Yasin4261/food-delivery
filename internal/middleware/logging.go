@@ -22,7 +22,7 @@ func RequestIDFromContext(ctx context.Context) string {
 	return id
 }
 
-// RequestLogger logs one structured line per request (method, path, status,
+// RequestLogger logs one structured line per request (method, route, status,
 // duration, request id) via slog, and propagates a request id on the context
 // and the X-Request-ID response header. An incoming X-Request-ID is honoured.
 func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
@@ -39,12 +39,17 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 			start := time.Now()
-			next.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), requestIDKey, id)))
+			r = r.WithContext(context.WithValue(r.Context(), requestIDKey, id))
+			next.ServeHTTP(sw, r)
 
+			route := r.Pattern
+			if route == "" || route == "/" {
+				route = "(unmatched)"
+			}
 			logger.LogAttrs(r.Context(), slog.LevelInfo, "http_request",
 				slog.String("request_id", id),
 				slog.String("method", r.Method),
-				slog.String("path", r.URL.Path),
+				slog.String("route", route),
 				slog.Int("status", sw.status),
 				slog.Duration("duration", time.Since(start)),
 				slog.String("remote_addr", clientIP(r)),
@@ -94,26 +99,10 @@ func (w *statusWriter) Flush() {
 	}
 }
 
-// clientIP extracts the best-effort client IP for logging/rate limiting.
+// clientIP returns the same normalized address for logs and throttling.
 func clientIP(r *http.Request) string {
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		if i := indexComma(fwd); i >= 0 {
-			return fwd[:i]
-		}
-		return fwd
+	if ip, ok := r.Context().Value(clientIPKey).(string); ok {
+		return ip
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
-func indexComma(s string) int {
-	for i := 0; i < len(s); i++ {
-		if s[i] == ',' {
-			return i
-		}
-	}
-	return -1
+	return peerIP(r.RemoteAddr)
 }

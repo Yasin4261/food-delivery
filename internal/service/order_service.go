@@ -83,8 +83,7 @@ type PlaceOrderInput struct {
 }
 
 // PlaceOrder validates the cart, snapshots each dish's price, computes totals,
-// persists the order with its items atomically, then decrements stock for
-// limited items. The order can contain items from multiple chefs.
+// and commits the order, stock reservation and promo redemption together.
 func (s *OrderService) PlaceOrder(ctx context.Context, userID int, in PlaceOrderInput) (*domain.Order, error) {
 	in.DeliveryAddress = strings.TrimSpace(in.DeliveryAddress)
 	in.PaymentMethod = strings.TrimSpace(in.PaymentMethod)
@@ -219,6 +218,7 @@ func (s *OrderService) PlaceOrder(ctx context.Context, userID int, in PlaceOrder
 	// validated + atomically redeemed (usage cap is race-free) and snapshotted
 	// onto the order; the chef's earnings come from the undiscounted
 	// sub-order subtotals, so they're unaffected.
+	var promoID int
 	if code := strings.TrimSpace(in.PromoCode); code != "" && s.promos != nil {
 		promo, err := s.promos.FindByCode(ctx, code)
 		if err != nil {
@@ -227,31 +227,15 @@ func (s *OrderService) PlaceOrder(ctx context.Context, userID int, in PlaceOrder
 		if err := promo.Redeemable(subtotal, time.Now()); err != nil {
 			return nil, err
 		}
-		if err := s.promos.Redeem(ctx, promo.ID); err != nil {
-			return nil, err // ErrPromoUsedUp if the cap was hit concurrently
-		}
+		promoID = promo.ID
 		order.Discount = promo.DiscountFor(subtotal)
 		order.PromoCode = &promo.Code
 	}
 
 	order.TotalPrice = domain.RoundMoney(subtotal + order.DeliveryFee + order.ServiceFee + order.Tax + order.Tip - order.Discount)
 
-	if err := s.orders.Create(ctx, order); err != nil {
+	if err := s.orders.CreateCheckout(ctx, order, promoID); err != nil {
 		return nil, err
-	}
-
-	// Decrement stock for limited items. Unlimited items track no quantity.
-	for _, oi := range order.Items {
-		item, err := s.items.FindByID(ctx, oi.MenuItemID)
-		if err != nil {
-			return nil, err
-		}
-		if item.IsUnlimited {
-			continue
-		}
-		if err := s.items.DecrementStock(ctx, oi.MenuItemID, oi.Quantity); err != nil {
-			return nil, err
-		}
 	}
 
 	if s.notifier != nil {

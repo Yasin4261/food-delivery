@@ -21,6 +21,13 @@ services:
       retries: 5
 
   # Go API. Runs golang-migrate on startup (AUTO_MIGRATE=true).
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks:
+      - food_delivery_network
+
   api:
     build:
       context: .
@@ -44,6 +51,9 @@ services:
       ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://localhost:3000}"
       # Emailed links (password reset) open the SPA, not the API.
       APP_BASE_URL: "${APP_BASE_URL:-http://localhost:5173}"
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      MAIL_FROM: no-reply@food-delivery.test
       AUTO_MIGRATE: "true"
       UPLOAD_DIR: "/app/uploads"
       DELIVERY_BASE_FEE: "${DELIVERY_BASE_FEE:-0}"

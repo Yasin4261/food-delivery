@@ -76,6 +76,7 @@ func (f *fakeUserRepo) UpdatePassword(_ context.Context, userID int, passwordHas
 	defer f.mu.Unlock()
 	if u, ok := f.users[userID]; ok {
 		u.PasswordHash = passwordHash
+		u.SessionVersion++
 		return nil
 	}
 	return domain.ErrUserNotFound
@@ -111,6 +112,7 @@ func (f *fakeUserRepo) UpdateProfile(_ context.Context, u *domain.User) error {
 
 // fakeResetRepo is an in-memory domain.PasswordResetRepository for tests.
 type fakeResetRepo struct {
+	users  domain.UserRepository
 	byHash map[string]*domain.PasswordResetToken
 	nextID int
 }
@@ -132,9 +134,12 @@ func (f *fakeResetRepo) FindByHash(_ context.Context, hash string) (*domain.Pass
 	}
 	return nil, domain.ErrResetTokenNotFound
 }
-func (f *fakeResetRepo) MarkUsed(_ context.Context, id int) error {
+func (f *fakeResetRepo) Redeem(ctx context.Context, token *domain.PasswordResetToken, passwordHash string) error {
 	for _, t := range f.byHash {
-		if t.ID == id {
+		if t.ID == token.ID && t.Usable(time.Now()) {
+			if err := f.users.UpdatePassword(ctx, t.UserID, passwordHash); err != nil {
+				return err
+			}
 			now := time.Now()
 			t.UsedAt = &now
 			return nil
@@ -378,6 +383,7 @@ func TestParseToken_RoundTrip(t *testing.T) {
 func TestPasswordReset_Flow(t *testing.T) {
 	repo := newFakeUserRepo()
 	resets := newFakeResetRepo()
+	resets.users = repo
 	mail := &recordingMailer{}
 	svc := newServiceWithResets(repo, resets, mail)
 	ctx := context.Background()
@@ -423,6 +429,7 @@ func TestPasswordReset_Flow(t *testing.T) {
 func TestPasswordReset_RejectsBadTokens(t *testing.T) {
 	repo := newFakeUserRepo()
 	resets := newFakeResetRepo()
+	resets.users = repo
 	mail := &recordingMailer{}
 	svc := newServiceWithResets(repo, resets, mail)
 	ctx := context.Background()

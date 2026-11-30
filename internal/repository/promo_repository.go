@@ -67,7 +67,11 @@ func (r *PromoRepository) FindByCode(ctx context.Context, code string) (*domain.
 // Redeem atomically bumps used_count while the limit still allows it. The
 // guarded UPDATE makes the cap race-free under concurrent orders.
 func (r *PromoRepository) Redeem(ctx context.Context, id int) error {
-	res, err := r.db.ExecContext(ctx, `
+	return redeemPromo(ctx, r.db, id)
+}
+
+func redeemPromo(ctx context.Context, db sqlExecer, id int) error {
+	res, err := db.ExecContext(ctx, `
 		UPDATE promo_codes SET used_count = used_count + 1
 		WHERE id = $1 AND (usage_limit = 0 OR used_count < usage_limit)`, id)
 	if err != nil {

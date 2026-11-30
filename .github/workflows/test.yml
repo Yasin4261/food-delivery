@@ -44,6 +44,13 @@ jobs:
       - name: 📊 Coverage summary
         run: go tool cover -func=coverage.out | tail -1
 
+  dev-image:
+    name: Development image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --target development -f Dockerfile.dev .
+
   integration:
     name: Integration tests (Postgres + Redis)
     runs-on: ubuntu-latest

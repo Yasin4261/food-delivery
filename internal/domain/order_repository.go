@@ -8,6 +8,8 @@ type OrderRepository interface {
 	// Create persists an order together with its items atomically (in a single
 	// transaction) and back-fills generated ids and timestamps.
 	Create(ctx context.Context, order *Order) error
+	// CreateCheckout persists an order, reserves stock and redeems its promo atomically.
+	CreateCheckout(ctx context.Context, order *Order, promoID int) error
 	// FindByID returns an order with all of its items.
 	FindByID(ctx context.Context, id int) (*Order, error)
 	// ListByUser returns a page of a customer's orders (newest first, each with

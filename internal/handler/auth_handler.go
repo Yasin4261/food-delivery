@@ -89,7 +89,10 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.denylist != nil && claims.ExpiresAt != nil {
-		h.denylist.Revoke(claims.ID, claims.ExpiresAt.Time)
+		if err := h.denylist.Revoke(claims.ID, claims.ExpiresAt.Time); err != nil {
+			respondError(w, http.StatusServiceUnavailable, "logout temporarily unavailable")
+			return
+		}
 	}
 	respondJSON(w, http.StatusOK, map[string]string{"message": "logged out; token revoked"})
 }

@@ -21,6 +21,13 @@ services:
       retries: 5
 
   # Go API Application (Development with hot reload)
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks:
+      - food_delivery_network_dev
+
   api:
     build:
       context: .
@@ -39,6 +46,10 @@ services:
       ENV: "development"
       JWT_SECRET: "dev-secret-key-not-for-production"
       JWT_EXPIRATION: "24h"
+      APP_BASE_URL: "http://localhost:5173"
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      MAIL_FROM: no-reply@food-delivery.test
       AUTO_MIGRATE: "true"
     networks:
       - food_delivery_network_dev

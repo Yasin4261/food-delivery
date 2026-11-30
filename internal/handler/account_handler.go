@@ -60,7 +60,7 @@ func (h *AccountHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	// The account is gone — invalidate the presented token immediately.
 	if h.denylist != nil && claims.ExpiresAt != nil {
-		h.denylist.Revoke(claims.ID, claims.ExpiresAt.Time)
+		_ = h.denylist.Revoke(claims.ID, claims.ExpiresAt.Time)
 	}
 	respondJSON(w, http.StatusOK, map[string]string{"message": "account deleted"})
 }

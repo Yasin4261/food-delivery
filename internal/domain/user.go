@@ -21,9 +21,10 @@ type User struct {
 	Longitude *float64 `json:"longitude,omitempty"`
 
 	// Role and status
-	Role       string `json:"role"`
-	IsVerified bool   `json:"is_verified"`
-	IsActive   bool   `json:"is_active"`
+	Role           string `json:"role"`
+	IsVerified     bool   `json:"is_verified"`
+	SessionVersion int64  `json:"-"`
+	IsActive       bool   `json:"is_active"`
 
 	// EmailNotifications is the user's opt-in for order notification emails
 	// (new order / status changes). Security email (password reset) is sent
@@ -62,6 +63,7 @@ func NewUser(username, email, passwordHash string) *User {
 		Role:               RoleCustomer,
 		IsVerified:         false,
 		IsActive:           true,
+		SessionVersion:     1,
 		EmailNotifications: true,
 		CreatedAt:          now,
 		UpdatedAt:          now,

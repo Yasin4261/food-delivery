@@ -70,11 +70,15 @@ func (g *Iyzico) authorization(uriPath string, body []byte) (header, random stri
 
 // post sends an authenticated JSON request and decodes the response into out.
 func (g *Iyzico) post(ctx context.Context, uriPath string, in, out any) error {
+	return g.send(ctx, http.MethodPost, uriPath, in, out)
+}
+
+func (g *Iyzico) send(ctx context.Context, method, uriPath string, in, out any) error {
 	body, err := json.Marshal(in)
 	if err != nil {
 		return fmt.Errorf("iyzico: marshal request: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.baseURL+uriPath, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, g.baseURL+uriPath, bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("iyzico: build request: %w", err)
 	}
@@ -166,6 +170,7 @@ type checkoutRetrieveResponse struct {
 }
 
 type cancelResponse struct {
+	ErrorCode    string `json:"errorCode"`
 	Status       string `json:"status"`
 	ErrorMessage string `json:"errorMessage"`
 }
@@ -267,10 +272,10 @@ func (g *Iyzico) VerifyCheckout(ctx context.Context, token string) (*domain.Paym
 func (g *Iyzico) DeleteStoredCard(ctx context.Context, cardUserKey, cardToken string) error {
 	req := map[string]string{"locale": "en", "cardUserKey": cardUserKey, "cardToken": cardToken}
 	var res cancelResponse
-	if err := g.post(ctx, pathCardDelete, req, &res); err != nil {
+	if err := g.send(ctx, http.MethodDelete, pathCardDelete, req, &res); err != nil {
 		return err
 	}
-	if res.Status != "success" {
+	if res.Status != "success" && res.ErrorCode != "3005" && res.ErrorCode != "3006" {
 		return fmt.Errorf("iyzico: delete stored card failed: %s", res.ErrorMessage)
 	}
 	return nil

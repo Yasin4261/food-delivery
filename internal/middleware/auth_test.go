@@ -1,6 +1,7 @@
 package middleware_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -20,10 +21,17 @@ type fakeParser struct {
 
 func (f fakeParser) ParseToken(string) (*service.Claims, error) { return f.claims, f.err }
 
-// fakeDenylist marks a single jti as revoked.
-type fakeDenylist struct{ revokedJTI string }
+func (f fakeParser) ValidateSession(context.Context, *service.Claims) error { return nil }
 
-func (f fakeDenylist) IsRevoked(jti string) bool { return jti != "" && jti == f.revokedJTI }
+// fakeDenylist marks a single jti as revoked.
+type fakeDenylist struct {
+	revokedJTI string
+	err        error
+}
+
+func (f fakeDenylist) IsRevoked(jti string) (bool, error) {
+	return jti != "" && jti == f.revokedJTI, f.err
+}
 
 func chefClaims(jti string) *service.Claims {
 	return &service.Claims{
@@ -164,5 +172,13 @@ func TestRequireRole(t *testing.T) {
 	saw = false
 	if rec := doAuth(auth.RequireRole("admin")(echo(t, &saw)), "Bearer tok"); rec.Code != http.StatusForbidden || saw {
 		t.Errorf("wrong role = %d (handler ran: %v), want 403 without running", rec.Code, saw)
+	}
+}
+
+func TestRequire_RevocationStoreUnavailable(t *testing.T) {
+	auth := middleware.NewAuth(fakeParser{claims: chefClaims("jti")}, fakeDenylist{err: errors.New("unavailable")})
+	var reached bool
+	if rec := doAuth(auth.Require(echo(t, &reached)), "Bearer valid"); rec.Code != http.StatusServiceUnavailable || reached {
+		t.Fatalf("status = %d and handler reached = %t", rec.Code, reached)
 	}
 }

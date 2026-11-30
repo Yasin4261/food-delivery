@@ -83,3 +83,33 @@ func TestPaymentMethodRepository_RoundTrip(t *testing.T) {
 		t.Errorf("after delete list = %+v, want only ctok-2", list)
 	}
 }
+
+func TestAccountDeletion_QueuesStoredCardRemoval(t *testing.T) {
+	resetDB(t)
+	user := seedUser(t, "card-owner@example.com")
+	cards := repository.NewPaymentMethodRepository(testDB)
+	card := &domain.SavedCard{UserID: user.ID, CardUserKey: "test-wallet", CardToken: "test-card", MaskedNumber: "1234"}
+	if err := cards.Add(ctx(), card); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.NewAccountRepository(testDB).Anonymise(ctx(), user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := cards.Add(ctx(), card); err != nil {
+		t.Fatalf("late callback: %v", err)
+	}
+	saved, err := cards.ListByUser(ctx(), user.ID)
+	if err != nil || len(saved) != 0 {
+		t.Fatalf("deleted wallet still active: %v", err)
+	}
+	id, pending, err := cards.Claim(ctx())
+	if err != nil || id == 0 || pending.CardUserKey != card.CardUserKey || pending.CardToken != card.CardToken {
+		t.Fatalf("pending card removal did not match: %v", err)
+	}
+	if second, _, err := cards.Claim(ctx()); err != nil || second != 0 {
+		t.Fatalf("leased removal claimed again: id=%d err=%v", second, err)
+	}
+	if err := cards.Done(ctx(), id); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -48,15 +48,40 @@ func (r *PasswordResetRepository) FindByHash(ctx context.Context, tokenHash stri
 	return t, nil
 }
 
-// MarkUsed stamps used_at, consuming the token.
-func (r *PasswordResetRepository) MarkUsed(ctx context.Context, id int) error {
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE password_reset_tokens SET used_at = now() WHERE id = $1`, id)
+// Redeem replaces the password and consumes the token atomically.
+func (r *PasswordResetRepository) Redeem(ctx context.Context, token *domain.PasswordResetToken, passwordHash string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("mark reset token used: %w", err)
+		return fmt.Errorf("begin password reset: %w", err)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return domain.ErrResetTokenNotFound
+	defer tx.Rollback()
+
+	// Lock the user first, in the same order as account deletion.
+	var userID int
+	err = tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id = $1 AND is_active FOR UPDATE`, token.UserID).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrInvalidResetToken
 	}
-	return nil
+	if err != nil {
+		return fmt.Errorf("lock reset user: %w", err)
+	}
+
+	var consumedID int
+	err = tx.QueryRowContext(ctx, `
+        UPDATE password_reset_tokens SET used_at = clock_timestamp()
+        WHERE id = $1 AND user_id = $2 AND used_at IS NULL AND expires_at > clock_timestamp()
+        RETURNING id`, token.ID, userID).Scan(&consumedID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrInvalidResetToken
+	}
+	if err != nil {
+		return fmt.Errorf("consume password reset: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+        UPDATE users SET password_hash = $2, session_version = session_version + 1, updated_at = now()
+        WHERE id = $1`, userID, passwordHash); err != nil {
+		return fmt.Errorf("update reset password: %w", err)
+	}
+	return tx.Commit()
 }

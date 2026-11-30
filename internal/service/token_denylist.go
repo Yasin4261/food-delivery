@@ -10,8 +10,8 @@ import (
 // TokenDenylist below (single instance) and redisstore.Denylist (shared across
 // instances).
 type TokenRevoker interface {
-	Revoke(jti string, exp time.Time)
-	IsRevoked(jti string) bool
+	Revoke(jti string, exp time.Time) error
+	IsRevoked(jti string) (bool, error)
 }
 
 // TokenDenylist is an in-memory store of revoked JWT ids (jti). A logged-out or
@@ -32,30 +32,31 @@ func NewTokenDenylist() *TokenDenylist {
 }
 
 // Revoke marks a token id as revoked until exp.
-func (d *TokenDenylist) Revoke(jti string, exp time.Time) {
-	if jti == "" {
-		return
+func (d *TokenDenylist) Revoke(jti string, exp time.Time) error {
+	if jti == "" || !d.now().Before(exp) {
+		return nil
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.revoked[jti] = exp
+	return nil
 }
 
 // IsRevoked reports whether a token id is currently revoked, purging it once it
 // has expired.
-func (d *TokenDenylist) IsRevoked(jti string) bool {
+func (d *TokenDenylist) IsRevoked(jti string) (bool, error) {
 	if jti == "" {
-		return false
+		return false, nil
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	exp, ok := d.revoked[jti]
 	if !ok {
-		return false
+		return false, nil
 	}
 	if d.now().After(exp) {
 		delete(d.revoked, jti)
-		return false
+		return false, nil
 	}
-	return true
+	return true, nil
 }

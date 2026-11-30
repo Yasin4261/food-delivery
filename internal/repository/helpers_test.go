@@ -18,7 +18,7 @@ func ctx() context.Context { return context.Background() }
 func resetDB(t *testing.T) {
 	t.Helper()
 	_, err := testDB.Exec(`
-		TRUNCATE favorites, order_items, orders, menu_items, menus, chefs, users
+		TRUNCATE promo_codes, saved_card_removals, favorites, order_items, orders, menu_items, menus, chefs, users
 		RESTART IDENTITY CASCADE`)
 	if err != nil {
 		t.Fatalf("reset db: %v", err)
